@@ -6,7 +6,7 @@
   "scripts": {
     "start": "ts-node src/index.ts",
     "build": "tsc",
-    "test": "node --require ts-node/register --test tests/resultParser.test.ts tests/jsfPartialResponse.test.ts",
+    "test": "node --require ts-node/register --test tests/resultParser.test.ts tests/jsfPartialResponse.test.ts tests/fileNaming.test.ts",
     "smoke-test": "ts-node src/index.ts --max-pages=1"
   },
   "keywords": ["scraper", "typescript", "jsf", "primefaces"],
