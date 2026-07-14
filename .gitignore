@@ -1,0 +1,8 @@
+node_modules/
+dist/
+output/pdfs/*.pdf
+output/data/*.json
+!output/pdfs/.gitkeep
+!output/data/.gitkeep
+*.log
+.DS_Store

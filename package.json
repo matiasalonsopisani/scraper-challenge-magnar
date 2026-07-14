@@ -1,0 +1,22 @@
+{
+  "name": "scraper-challenge",
+  "version": "1.0.0",
+  "description": "Scraper en TypeScript para el repositorio digital de resoluciones (JSF/PrimeFaces), con manejo de rate limiting (429) y descarga de PDFs.",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "ts-node src/index.ts",
+    "build": "tsc",
+    "test:site": "ts-node src/index.ts --max-pages=1"
+  },
+  "keywords": ["scraper", "typescript", "jsf", "primefaces"],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
+  },
+  "dependencies": {
+    "axios": "^1.7.2",
+    "cheerio": "^1.0.0-rc.12"
+  }
+}
