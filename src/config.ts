@@ -48,9 +48,11 @@ export const SECTORS: Record<string, string> = {
 export const RUNTIME = {
   /** Base delay (ms) between requests, to avoid hammering the server. */
   requestDelayMs: 800,
-  /** Retry policy for HTTP 429 responses. */
+  /** Retry policy for HTTP 429 / 5xx / network-level failures. */
   maxRetries: 5,
   retryBaseDelayMs: 1000,
+  /** Without this, a hung server connection blocks the whole scrape indefinitely instead of failing into a retry. */
+  requestTimeoutMs: 20_000,
   /** Where output goes. */
   outputDir: "./output/data",
   pdfDir: "./output/pdfs",

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "ts-node src/index.ts",
     "build": "tsc",
-    "test:site": "ts-node src/index.ts --max-pages=1"
+    "test": "node --require ts-node/register --test tests/resultParser.test.ts tests/jsfPartialResponse.test.ts",
+    "smoke-test": "ts-node src/index.ts --max-pages=1"
   },
   "keywords": ["scraper", "typescript", "jsf", "primefaces"],
   "license": "MIT",

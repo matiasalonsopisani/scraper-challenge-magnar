@@ -9,7 +9,17 @@ import { RepdigDocument, PdfLinkInfo } from "../types";
  * confidencial" when there's nothing to download.
  */
 export function parseDocumentRows(html: string): RepdigDocument[] {
-  const $ = cheerio.load(html);
+  // The fragment PrimeFaces sends back is a bare sequence of <tr> elements
+  // with no surrounding <table>/<tbody> - it's meant to be spliced directly
+  // into an existing DOM tbody by the client-side widget, not parsed as a
+  // standalone document. Real browsers (and cheerio's HTML5 tree builder)
+  // silently drop <tr> elements that appear outside of a table context, so
+  // without this wrapper `$("tr[data-ri]")` finds zero rows on every
+  // *pagination* response (search responses happen to already come wrapped
+  // in a full <table>, which is why this only shows up once you page past
+  // page 1 - caught by actually running a multi-page scrape, not just the
+  // single-page smoke test).
+  const $ = cheerio.load(`<table><tbody>${html}</tbody></table>`);
   const documents: RepdigDocument[] = [];
 
   $("tr[data-ri]").each((_, row) => {

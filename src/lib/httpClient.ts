@@ -38,16 +38,22 @@ export class HttpClient {
   }
 
   /**
-   * Executes an HTTP request with automatic retry-with-backoff on 429.
-   * Retries also (more conservatively) on 5xx, since those are often transient.
+   * Executes an HTTP request with automatic retry-with-backoff on:
+   *  - HTTP 429 (rate limited) - the case the challenge explicitly asks for
+   *  - HTTP 5xx (server errors) - usually transient
+   *  - network-level failures with no HTTP response at all (timeout,
+   *    ECONNRESET, DNS hiccups) - just as transient as a 429 in practice,
+   *    and just as likely on a long unattended run, but easy to forget
+   *    because axios reports them differently (err.response is undefined).
    */
   private async withRetry<T>(
     doRequest: () => Promise<AxiosResponse<T>>,
     urlForLog: string
   ): Promise<AxiosResponse<T>> {
+    // Every branch of this loop body either `return`s or `throw`s, so it
+    // always terminates - no separate loop-exit condition needed.
     let attempt = 0;
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
+    for (;;) {
       attempt++;
       try {
         const response = await doRequest();
@@ -55,12 +61,15 @@ export class HttpClient {
         this.log.push({ url: urlForLog, status: response.status, attempt });
         return response;
       } catch (err) {
-        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        const isAxiosErr = axios.isAxiosError(err);
+        const status = isAxiosErr ? err.response?.status : undefined;
         this.log.push({ url: urlForLog, status: status ?? -1, attempt });
 
         const isRateLimited = status === 429;
         const isTransientServerError = status !== undefined && status >= 500;
-        const canRetry = attempt <= RUNTIME.maxRetries && (isRateLimited || isTransientServerError);
+        const isNetworkError = isAxiosErr && !err.response; // timeout, ECONNRESET, DNS, etc.
+        const canRetry =
+          attempt <= RUNTIME.maxRetries && (isRateLimited || isTransientServerError || isNetworkError);
 
         if (!canRetry) throw err;
 
@@ -70,8 +79,9 @@ export class HttpClient {
         const jitter = Math.floor(Math.random() * 300);
         const delay = backoff + jitter;
 
+        const reason = status !== undefined ? `HTTP ${status}` : `network error (${(err as Error).message})`;
         console.warn(
-          `[retry] ${urlForLog} -> HTTP ${status} (attempt ${attempt}/${RUNTIME.maxRetries}). ` +
+          `[retry] ${urlForLog} -> ${reason} (attempt ${attempt}/${RUNTIME.maxRetries}). ` +
             `Waiting ${delay}ms before retrying...`
         );
         await this.sleep(delay);
@@ -86,6 +96,7 @@ export class HttpClient {
         axios.get<string>(url, {
           headers: this.baseHeaders(),
           responseType: "text",
+          timeout: RUNTIME.requestTimeoutMs,
           transformResponse: (data) => data, // keep raw string, don't let axios JSON-parse it
         }),
       url
@@ -110,6 +121,7 @@ export class HttpClient {
         axios.post<string>(url, body, {
           headers,
           responseType: "text",
+          timeout: RUNTIME.requestTimeoutMs,
           transformResponse: (data) => data,
         }),
       url
@@ -128,6 +140,7 @@ export class HttpClient {
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
           }),
           responseType: "arraybuffer",
+          timeout: RUNTIME.requestTimeoutMs,
         }),
       url
     );

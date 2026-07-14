@@ -1,8 +1,27 @@
 import { HttpClient } from "./lib/httpClient";
-import { parsePartialResponse, extractViewStateFromHtml } from "./lib/jsfPartialResponse";
+import { parsePartialResponse, extractViewStateFromHtml, JsfSessionError } from "./lib/jsfPartialResponse";
 import { parseDocumentRows, parsePaginationInfo } from "./lib/resultParser";
 import { SITE } from "./config";
 import { PageResult, RepdigDocument, SearchFilters } from "./types";
+
+const PDF_MAGIC_BYTES = "%PDF-";
+
+/**
+ * Thrown by downloadPdf() when the response body isn't actually a PDF - the
+ * most likely cause is the session having expired mid-download, in which
+ * case the server streams back an HTML error/login page instead of the
+ * binary file. Without checking this, that HTML would get written to disk
+ * with a .pdf extension and reported as a successful download.
+ */
+export class InvalidPdfError extends Error {
+  constructor(numeroExpediente: string) {
+    super(
+      `Response for "${numeroExpediente}" doesn't start with the PDF magic bytes (${PDF_MAGIC_BYTES}) - ` +
+        `likely an expired session or an HTML error page returned instead of the file.`
+    );
+    this.name = "InvalidPdfError";
+  }
+}
 
 /**
  * Drives one scraping session against the JSF/PrimeFaces "repdig" search form.
@@ -87,7 +106,12 @@ export class RepdigScraper {
       [doc.pdf.linkFieldName]: doc.pdf.linkFieldName,
       param_uuid: doc.pdf.paramUuid,
     };
-    return this.http.postFormBinary(this.searchUrl, params);
+    const buffer = await this.http.postFormBinary(this.searchUrl, params);
+
+    if (buffer.subarray(0, PDF_MAGIC_BYTES.length).toString("latin1") !== PDF_MAGIC_BYTES) {
+      throw new InvalidPdfError(doc.numeroExpediente);
+    }
+    return buffer;
   }
 
   private baseFormParams(filters: SearchFilters): Record<string, string> {
@@ -106,7 +130,10 @@ export class RepdigScraper {
   }
 
   private consumePartialResponse(xml: string, primaryUpdateId: string): PageResult {
-    const { viewState, updates } = parsePartialResponse(xml);
+    const { viewState, updates, error } = parsePartialResponse(xml);
+    if (error) {
+      throw new JsfSessionError(error);
+    }
     if (viewState) {
       this.viewState = viewState; // always advance to the freshest token
     }

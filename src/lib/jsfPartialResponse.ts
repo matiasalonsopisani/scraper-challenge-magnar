@@ -11,6 +11,29 @@ export interface ParsedPartialResponse {
   viewState: string | null;
   /** Map of update-target id -> raw HTML content. */
   updates: Map<string, string>;
+  /** Populated when JSF sent <error> instead of <changes> - see JsfSessionError below. */
+  error: JsfPartialError | null;
+}
+
+export interface JsfPartialError {
+  name: string;
+  message: string;
+}
+
+/**
+ * Thrown when a partial-response comes back as <error> instead of the
+ * expected <changes>/<update> blocks - the most common cause on a long
+ * unattended run is the server-side ViewState expiring mid-scrape
+ * (javax.faces.application.ViewExpiredException). Without this check, the
+ * caller would silently see an empty updates map and no ViewState, and
+ * every subsequent page would parse to zero documents with no indication
+ * anything went wrong (see resultParser.ts's empty-input fallback).
+ */
+export class JsfSessionError extends Error {
+  constructor(public readonly jsfError: JsfPartialError) {
+    super(`JSF returned an <error> partial-response (likely an expired session): ${jsfError.name} - ${jsfError.message}`);
+    this.name = "JsfSessionError";
+  }
 }
 
 export function parsePartialResponse(xml: string): ParsedPartialResponse {
@@ -31,7 +54,15 @@ export function parsePartialResponse(xml: string): ParsedPartialResponse {
     viewState = viewStateMatch[1];
   }
 
-  return { viewState, updates };
+  let error: JsfPartialError | null = null;
+  const errorMatch = xml.match(
+    /<error-name>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/error-name>[\s\S]*?<error-message>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/error-message>/
+  );
+  if (errorMatch) {
+    error = { name: errorMatch[1], message: errorMatch[2] };
+  }
+
+  return { viewState, updates, error };
 }
 
 /** Extracts the ViewState from a full (non-AJAX) HTML page, e.g. the initial GET. */
