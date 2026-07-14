@@ -1,10 +1,9 @@
 import { HttpClient } from "./lib/httpClient";
 import { parsePartialResponse, extractViewStateFromHtml, JsfSessionError } from "./lib/jsfPartialResponse";
 import { parseDocumentRows, parsePaginationInfo } from "./lib/resultParser";
+import { isValidPdfBuffer, PDF_MAGIC_BYTES } from "./lib/pdfValidation";
 import { SITE } from "./config";
 import { PageResult, RepdigDocument, SearchFilters } from "./types";
-
-const PDF_MAGIC_BYTES = "%PDF-";
 
 /**
  * Thrown by downloadPdf() when the response body isn't actually a PDF - the
@@ -108,7 +107,7 @@ export class RepdigScraper {
     };
     const buffer = await this.http.postFormBinary(this.searchUrl, params);
 
-    if (buffer.subarray(0, PDF_MAGIC_BYTES.length).toString("latin1") !== PDF_MAGIC_BYTES) {
+    if (!isValidPdfBuffer(buffer)) {
       throw new InvalidPdfError(doc.numeroExpediente);
     }
     return buffer;

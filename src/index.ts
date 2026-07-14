@@ -4,6 +4,7 @@ import { RepdigScraper } from "./scraper";
 import { RUNTIME, SECTORS } from "./config";
 import { DownloadResult, RepdigDocument } from "./types";
 import { resolveFileName } from "./lib/fileNaming";
+import { isExistingPdfValid } from "./lib/pdfValidation";
 
 interface CliArgs {
   maxPages: number | null; // null = no limit, scrape everything
@@ -89,9 +90,15 @@ async function main(): Promise<void> {
       const filePath = path.join(RUNTIME.pdfDir, fileName);
 
       if (fs.existsSync(filePath)) {
-        downloadResults.push({ numeroExpediente: doc.numeroExpediente, status: "downloaded", filePath });
-        console.log(`  [skip] ${doc.numeroExpediente} already on disk -> ${fileName}`);
-        continue;
+        if (isExistingPdfValid(filePath)) {
+          downloadResults.push({ numeroExpediente: doc.numeroExpediente, status: "downloaded", filePath });
+          console.log(`  [skip] ${doc.numeroExpediente} already on disk -> ${fileName}`);
+          continue;
+        }
+        // Left behind by a run that was killed mid-write (Ctrl-C, OOM, power
+        // loss): not a valid PDF, so don't trust it - fall through and
+        // re-download over it instead of silently treating it as done.
+        console.warn(`  [warn] ${doc.numeroExpediente} has an invalid/truncated file on disk, re-downloading -> ${fileName}`);
       }
 
       try {
@@ -111,6 +118,12 @@ async function main(): Promise<void> {
   function persistProgress(): void {
     fs.writeFileSync(dataPath, JSON.stringify(allDocuments, null, 2), "utf-8");
     fs.writeFileSync(resultsPath, JSON.stringify(downloadResults, null, 2), "utf-8");
+    // Written after every page (not only on clean completion) so a fatal
+    // crash mid-run - e.g. a JsfSessionError on page 50 of a long unattended
+    // scrape - doesn't lose the failures accumulated on pages 1-49.
+    if (failedDownloads.length > 0) {
+      fs.writeFileSync(RUNTIME.failedLogPath, JSON.stringify(failedDownloads, null, 2), "utf-8");
+    }
   }
 
   const firstPage = await scraper.search({ sectorId: args.sectorId });
@@ -155,7 +168,8 @@ async function main(): Promise<void> {
   console.log(`Full download manifest saved to ${resultsPath}`);
 
   if (failedDownloads.length > 0) {
-    fs.writeFileSync(RUNTIME.failedLogPath, JSON.stringify(failedDownloads, null, 2), "utf-8");
+    // Already written incrementally by persistProgress() after every page -
+    // no need to write it again here, just report where it ended up.
     console.log(
       `Failed downloads logged to ${RUNTIME.failedLogPath}. Re-running the scraper is safe and cheap: ` +
         `already-downloaded PDFs are detected on disk and skipped, so only the failed ones will be retried.`

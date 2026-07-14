@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import type { Element } from "domhandler";
 import { RepdigDocument, PdfLinkInfo } from "../types";
 
 /**
@@ -52,7 +53,7 @@ export function parseDocumentRows(html: string): RepdigDocument[] {
 
 function extractPdfLinkInfo(
   $: cheerio.CheerioAPI,
-  archivoCell: cheerio.Cheerio<any>
+  archivoCell: cheerio.Cheerio<Element>
 ): PdfLinkInfo | null {
   const link = archivoCell.find("a[onclick*='mojarra.jsfcljs']");
   if (link.length === 0) return null; // e.g. "Información confidencial", or empty cell
