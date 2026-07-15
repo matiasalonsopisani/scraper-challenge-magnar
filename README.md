@@ -36,12 +36,12 @@ Los argumentos inválidos (`--max-pages=abc`, `--sector=99`, etc.) fallan rápid
 
 - `output/data/documents.json` — todos los documentos extraídos (número de expediente, administrado, unidad fiscalizable, sector, resolución de apelación, y si tiene o no PDF descargable). Se reescribe **después de cada página**, no solo al final.
 - `output/data/download-results.json` — manifest completo por documento: `downloaded` / `skipped_no_pdf` / `failed`. También se persiste incrementalmente.
-- `output/data/failed-downloads.json` — solo se genera si hubo fallos, para poder reintentarlos puntualmente.
+- `output/data/failed-downloads.json` — solo se genera si hubo fallos, para poder reintentarlos puntualmente. Se persiste **después de cada página**, no solo al final, para no perder el registro si el proceso muere en una página tardía.
 - `output/pdfs/*.pdf` — los PDFs descargados, nombrados por número de expediente (con sufijo `_2`, `_3`... si dos documentos distintos generan el mismo nombre de archivo).
 
 La descarga de PDFs de cada página ocurre **inmediatamente después de parsear esa página**, no en una segunda pasada al final sobre las 840 filas juntas — esto evita depender de que los identificadores de descarga de una fila (`param_uuid`) sigan siendo válidos decenas de páginas/requests después de haberlos leído, y de paso deja progreso real en disco a medida que avanza.
 
-Si el proceso se corta a mitad de camino, **volver a correrlo es seguro y barato**: antes de descargar un PDF, el scraper chequea si el archivo ya existe en `output/pdfs/` y lo saltea si es así — solo se piden de nuevo los que falten o hayan fallado. No hace falta re-scrapear desde cero.
+Si el proceso se corta a mitad de camino, **volver a correrlo es seguro y barato**: antes de descargar un PDF, el scraper chequea si el archivo ya existe en `output/pdfs/` *y* si sus primeros bytes son un PDF válido (`%PDF-`) — si ambas cosas se cumplen lo saltea, si no lo re-descarga. Esto cubre el caso de un corte justo a mitad de un `fs.writeFileSync` (Ctrl-C, corte de luz), que dejaría un archivo truncado que de otro modo se daría por bueno para siempre. Solo se piden de nuevo los que falten, hayan fallado, o estén corruptos. No hace falta re-scrapear desde cero.
 
 No hace falta dejarlo corriendo hasta el final para la entrega — con `--max-pages=N` se puede demostrar que funciona sobre un subconjunto. El motor de paginación no tiene límite propio: si se lo deja correr sin `--max-pages`, sigue hasta la última página que reporte el paginador.
 
@@ -64,12 +64,15 @@ src/
     httpClient.ts            - wrapper de axios: cookies + timeout + retry con backoff exponencial
     jsfPartialResponse.ts     - parsea el XML <partial-response> de JSF/PrimeFaces
     resultParser.ts            - parsea filas de la tabla de resultados con cheerio
+    fileNaming.ts               - sanitiza numeroExpediente a un nombre de archivo válido, resuelve colisiones
+    pdfValidation.ts             - valida los magic bytes %PDF- (buffer nuevo o archivo ya en disco)
   scraper.ts                 - orquesta la sesión: initialize() / search() / nextPage() / downloadPdf()
   index.ts                   - CLI: extrae todo, descarga PDFs por página, loguea fallos
 tests/
   fixtures/                  - respuestas XML reales capturadas del sitio (búsqueda y paginación)
   resultParser.test.ts        - tests del parser de filas/paginación
   jsfPartialResponse.test.ts   - tests del parser del XML de JSF
+  fileNaming.test.ts            - tests de sanitización de nombres de archivo (incluye el bug real del \n)
 ```
 
 ## Cómo se investigó el sitio (y por qué esto no es un scraper "normal")
